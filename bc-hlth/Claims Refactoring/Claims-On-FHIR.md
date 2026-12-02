@@ -209,6 +209,61 @@ Mock E&E / Payment API
 
 Optional simple UI / Swagger
     - submit claim
+
+## .Net vs. Java: FHIR-based Rules Adjudication
+
+There is nothing inherent in LFP adjudication that requires **Java, HAPI FHIR, or Drools**. Those are one coherent implementation stack:
+
+```text
+Java/Spring Boot → HAPI FHIR → Drools/DMN
+```
+
+But an equivalent stack is entirely feasible:
+
+```text
+ASP.NET Core → Firely Server or Firely .NET SDK → .NET RulesEngine
+```
+
+Firely provides a .NET-based FHIR server and SDK ecosystem, while Microsoft RulesEngine is a .NET library that executes JSON-defined workflows containing C# expressions and can load those rules from SQL, files, blob/configuration stores, or other repositories. ([docs.fire.ly](https://docs.fire.ly/?utm_source=openai))
+
+The architectural capabilities are language-neutral:
+
+| Capability | Java-oriented option | .NET-oriented option |
+|---|---|---|
+| Cloud API and orchestration | Spring Boot | ASP.NET Core |
+| FHIR API / CDR / façade | HAPI FHIR | Firely Server / Firely SDK |
+| Rules runtime | Drools, DMN | Microsoft RulesEngine or another .NET rules product |
+| Rules/configuration store | PostgreSQL, Db2, etc. | PostgreSQL, Db2, etc. |
+| Batch/work processing | Java worker/service | .NET worker service |
+| API gateway | Enterprise/cloud platform | Enterprise/cloud platform |
+| Telemetry | OpenTelemetry/Dynatrace | OpenTelemetry/Dynatrace |
+| Containers | Docker/Kubernetes | Docker/Kubernetes |
+
+The choice comes down more to **rule-model needs, operational skills, and platform alignment** than FHIR. Drools has a meaningful differentiator if you want executable **DMN** as a first-class decision standard: it supports DMN models through versions 1.1–1.4 at conformance level 3, alongside more sophisticated fact/rule execution. ([docs.drools.org](https://docs.drools.org/latestFinal/drools-docs/drools/DMN/index.html?utm_source=openai)) By comparison, .NET RulesEngine is deliberately lightweight: it evaluates externally stored JSON rules using C# lambda-style expressions and returns per-rule outcomes. That is quick to prototype and can work well for LFP limits, edit checks, and configurable thresholds, but it is less naturally business-readable as logic becomes complex. ([github.com](https://github.com/microsoft/RulesEngine/blob/main/docs/index.md?utm_source=openai))
+
+For your proposed architecture, either stack can support the essential separation:
+
+```text
+MCDB adapter
+  → LFP integration gateway
+  → adjudication orchestration service
+  → history/limit-reservation capability
+  → rules evaluation
+  → decision evidence
+  → controlled status/result update to MCDB
+```
+
+FHIR, if used, remains an API/data-model choice at the context and interoperability layer. It is not tied to Java. Likewise, rules execution is not tied to FHIR: a .NET service can retrieve FHIR resources from Firely or HAPI, map them into a compact `LfpAdjudicationContext`, invoke .NET RulesEngine, and persist the result. Conversely, a Java service could use ordinary domain APIs and Drools without any FHIR server.
+
+A sensible prototype comparison would therefore be:
+
+1. **.NET-first path:** ASP.NET Core + PostgreSQL + .NET RulesEngine, with optional Firely/HAPI-compatible FHIR test harness.
+2. **Java/DMN path:** Spring Boot + PostgreSQL + Drools DMN, with optional HAPI FHIR test harness.
+3. Use the **same synthetic claims, provider-period history, fee-code configuration, decision scenarios, expected outcomes, audit record format, and state transitions** in both.
+
+That will reveal the actual trade-off: whether the added modeling power and DMN support of Drools outweighs the simpler .NET implementation and likely alignment with the existing Blitzwing prototype. Neither option changes the hard requirements: deterministic batch sequencing, provider-period aggregation, concurrency-safe reservations, effective-dated limits, auditability, retries/reconciliation, and controlled write-back to MCDB.
+
+
     - inspect decision, trace, history, and manual-review queue
 ```
 This is a strong personal proof of concept because it illustrates the desired **architectural boundary and adjudication flow**, while remaining honest that a real implementation may later use Db2- or domain-API-backed services instead of FHIR.
